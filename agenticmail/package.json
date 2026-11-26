@@ -1,6 +1,6 @@
 {
   "name": "@agenticmail/cli",
-  "version": "0.9.110",
+  "version": "0.9.111",
   "description": "Email, SMS & phone-call infrastructure for AI agents — real email addresses, phone numbers, and agent-driven outbound voice calls",
   "type": "module",
   "main": "dist/index.js",
@@ -36,12 +36,12 @@
   },
   "dependencies": {
     "@agenticmail/api": "^0.9.65",
-    "@agenticmail/core": "^0.9.44",
+    "@agenticmail/core": "^0.9.45",
     "json5": "^2.2.3"
   },
   "optionalDependencies": {
-    "@agenticmail/claudecode": "^0.2.38",
-    "@agenticmail/codex": "^0.1.32"
+    "@agenticmail/claudecode": "^0.2.41",
+    "@agenticmail/codex": "^0.1.35"
   },
   "devDependencies": {
     "tsup": "^8.4.0",

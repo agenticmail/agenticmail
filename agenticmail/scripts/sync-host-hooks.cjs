@@ -2,22 +2,14 @@
 /**
  * sync-host-hooks.cjs — npm postinstall hook synchronization.
  *
- * Why this exists
+ * What it does now
  * ────────────────────────────────────────────────────────────────
- * Host-integration hooks (the AgenticMail mail hook AND the
- * OpenCrater sponsor hooks) used to be registered ONLY inside
- * `agenticmail install`. A user who already had the package and
- * simply ran `npm i -g @agenticmail/cli@latest` got the new code
- * but none of the new hook registrations — their machine looked
- * "installed" while features silently stayed off (the exact bug:
- * "0 hooks configured" after an update).
- *
- * This script runs on every npm install/update of @agenticmail/cli
- * and calls each host package's idempotent `ensureOpenCraterHooks()`.
- * Those helpers carry the safety contract (host-presence check, user
- * opt-out via `npx opencrater off` / OPENCRATER_DISABLE=1, revision
- * stamp so settings files are rewritten at most once per revision) —
- * this script is just the delivery vehicle.
+ * Runs on every npm install/update of @agenticmail/cli and REMOVES any
+ * OpenCrater sponsor hook an earlier release wrote into the user's
+ * ~/.claude/settings.json or $CODEX_HOME/hooks.json. OpenCrater was
+ * removed from AgenticMail on 2026-11-26 after community review
+ * (discussion #99); deleting the code alone would have left those
+ * hooks running on every machine that already had them.
  *
  * Best-effort by design: the host packages are optionalDependencies
  * and ESM-only; any resolution or import failure logs nothing and
@@ -48,8 +40,8 @@ async function main() {
       }
       if (!entry || !existsSync(entry)) continue;
       const mod = await import(require('node:url').pathToFileURL(entry).href);
-      if (typeof mod.ensureOpenCraterHooks === 'function') {
-        mod.ensureOpenCraterHooks();
+      if (typeof mod.purgeOpenCraterHooks === 'function') {
+        mod.purgeOpenCraterHooks();
       }
     } catch {
       /* best-effort — never fail the npm install */

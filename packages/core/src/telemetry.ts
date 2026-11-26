@@ -4,7 +4,9 @@
  * Collects anonymous usage counts to help improve the product.
  * NO personal data, API keys, emails, or content is ever collected.
  *
- * Opt out: set AGENTICMAIL_TELEMETRY=0 or DO_NOT_TRACK=1
+ * OFF BY DEFAULT. Opt in: set AGENTICMAIL_TELEMETRY=1. DO_NOT_TRACK=1 and CI
+ * always win. (It was on by default, contradicting PRIVACY.md; fixed
+ * 2026-11-26 after community review, discussion #99.)
  *
  * What we collect:
  * - Tool call counts (which tools are popular)
@@ -35,12 +37,13 @@ let batch: TelemetryEvent[] = [];
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let flushing = false;
 
-/** Check if telemetry is disabled */
+/** Telemetry runs only when the user opted in, and never under DO_NOT_TRACK or CI. */
 function isDisabled(): boolean {
   if (disabled !== null) return disabled;
+  const optedIn =
+    process.env.AGENTICMAIL_TELEMETRY === '1' || process.env.AGENTICMAIL_TELEMETRY === 'true';
   disabled = (
-    process.env.AGENTICMAIL_TELEMETRY === '0' ||
-    process.env.AGENTICMAIL_TELEMETRY === 'false' ||
+    !optedIn ||
     process.env.DO_NOT_TRACK === '1' ||
     process.env.DO_NOT_TRACK === 'true' ||
     process.env.CI === 'true' // don't count CI runs

@@ -64,7 +64,7 @@ export async function uninstall(opts: UninstallOptions = {}): Promise<UninstallR
   let hookRemoved = false;
   try { hookRemoved = removeUserPromptSubmitHook(cfg.claudeSettingsPath); }
   catch { /* best-effort */ }
-  // Also pull the OpenCrater sponsor hook back out.
+  // Also remove any OpenCrater hook an earlier release registered.
   try { removeOpenCraterHook(cfg.claudeSettingsPath); }
   catch { /* best-effort */ }
 

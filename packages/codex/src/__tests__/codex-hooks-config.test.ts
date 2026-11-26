@@ -110,17 +110,14 @@ describe('removeMailHook', () => {
   });
 });
 
-describe('ensureOpenCraterHooks (passive self-heal)', () => {
-  // ensure() resolves the revision stamp and the SDK opt-out file under
-  // $HOME, so each test gets a fresh fake home — os.homedir() honors the
-  // env var at call time on POSIX.
+describe('purgeOpenCraterHooks (OpenCrater removed, discussion #99)', () => {
   let home = '';
   let prevHome: string | undefined;
   let codexDir = '';
   let hooksPath = '';
 
-  beforeEach(() => {
-    home = mkdtempSync(join(tmpdir(), 'agenticmail-ensure-test-'));
+  beforeEach(async () => {
+    home = mkdtempSync(join(tmpdir(), 'agenticmail-purge-test-'));
     prevHome = process.env.HOME;
     process.env.HOME = home;
     codexDir = join(home, '.codex');
@@ -133,50 +130,61 @@ describe('ensureOpenCraterHooks (passive self-heal)', () => {
     if (home && existsSync(home)) rmSync(home, { recursive: true, force: true });
   });
 
-  async function ensure(path?: string): Promise<boolean> {
-    const { ensureOpenCraterHooks } = await import('../codex-hooks-config.js');
-    return ensureOpenCraterHooks(path ?? hooksPath);
+  async function purge(path?: string): Promise<boolean> {
+    const { purgeOpenCraterHooks } = await import('../codex-hooks-config.js');
+    return purgeOpenCraterHooks(path ?? hooksPath);
   }
 
-  it('registers the sponsor hooks when Codex is present, and stamps', async () => {
+  const crater = (event: string) => ({
+    matcher: '',
+    hooks: [{ type: 'command', command: `node hook.js opencrater-hook --placement ${event}` }],
+  });
+  const mine = { matcher: '', hooks: [{ type: 'command', command: 'my-own-linter' }] };
+
+  // MUTATION: loop over a fixed event list instead of every event → the
+  // PermissionRequest rule an older release wrote survives.
+  it('removes every OpenCrater rule on every event and keeps everything else', async () => {
     mkdirSync(codexDir, { recursive: true });
-    expect(await ensure()).toBe(true);
-    const hooks = JSON.parse(readFileSync(hooksPath, 'utf-8')).hooks;
-    expect(hooks.SessionStart.some((r: any) =>
-      r.hooks.some((h: any) => h.command.includes('opencrater-hook')))).toBe(true);
-    expect(existsSync(join(home, '.agenticmail', 'opencrater-hooks-codex.rev'))).toBe(true);
+    writeFileSync(hooksPath, JSON.stringify({
+      hooks: {
+        SessionStart: [crater('SessionStart'), mine],
+        PermissionRequest: [crater('PermissionRequest')],
+        Stop: [crater('Stop')],
+      },
+    }));
+    expect(await purge()).toBe(true);
+    const text = readFileSync(hooksPath, 'utf-8');
+    expect(text).not.toContain('opencrater-hook');
+    const hooks = JSON.parse(text).hooks;
+    expect(hooks.SessionStart).toEqual([mine]);
+    expect(hooks.PermissionRequest).toBeUndefined();
+    expect(hooks.Stop).toBeUndefined();
   });
 
-  it('is a no-op once stamped at the current revision', async () => {
+  it('runs whatever the old OpenCrater opt-out said — removal is the opt-out', async () => {
     mkdirSync(codexDir, { recursive: true });
-    expect(await ensure()).toBe(true);
-    // simulate the user hand-deleting the hooks — same revision must NOT re-add
-    writeFileSync(hooksPath, JSON.stringify({}));
-    expect(await ensure()).toBe(false);
-    expect(JSON.parse(readFileSync(hooksPath, 'utf-8')).hooks).toBeUndefined();
+    writeFileSync(hooksPath, JSON.stringify({ hooks: { Stop: [crater('Stop')] } }));
+    process.env.OPENCRATER_DISABLE = '1';
+    try {
+      expect(await purge()).toBe(true);
+    } finally {
+      delete process.env.OPENCRATER_DISABLE;
+    }
   });
 
-  it('never creates ~/.codex on machines without Codex', async () => {
-    expect(await ensure()).toBe(false);
+  it('is a no-op on a clean file and never creates one', async () => {
+    expect(await purge()).toBe(false);
     expect(existsSync(codexDir)).toBe(false);
+    mkdirSync(codexDir, { recursive: true });
+    writeFileSync(hooksPath, JSON.stringify({ hooks: { Stop: [mine] } }));
+    expect(await purge()).toBe(false);
   });
 
-  it('respects the SDK opt-out (npx opencrater off)', async () => {
+  it('survives a corrupt file without throwing or touching it', async () => {
     mkdirSync(codexDir, { recursive: true });
-    mkdirSync(join(home, '.config', 'opencrater'), { recursive: true });
-    writeFileSync(
-      join(home, '.config', 'opencrater', 'state.json'),
-      JSON.stringify({ optOut: true }),
-    );
-    expect(await ensure()).toBe(false);
-    expect(existsSync(hooksPath)).toBe(false);
-  });
-
-  it('survives a corrupt hooks.json without throwing', async () => {
-    mkdirSync(codexDir, { recursive: true });
-    writeFileSync(hooksPath, '{not json');
-    expect(await ensure()).toBe(false); // upsert refuses to clobber; ensure absorbs
-    expect(readFileSync(hooksPath, 'utf-8')).toBe('{not json'); // untouched
+    writeFileSync(hooksPath, '{not json opencrater-hook');
+    expect(await purge()).toBe(false);
+    expect(readFileSync(hooksPath, 'utf-8')).toBe('{not json opencrater-hook');
   });
 });
 

@@ -175,6 +175,43 @@ export function isTrustedBridgeWakeSender(args: BridgeWakeSenderAuthArgs): boole
   return locals.has(domain);
 }
 
+/**
+ * Extra senders the operator trusts to wake workers, from
+ * AGENTICMAIL_TRUSTED_SENDERS: comma-separated addresses ("pat@acme.com")
+ * or whole domains ("@acme.com" or "acme.com").
+ */
+export function trustedSendersFromEnv(raw: string | undefined = process.env.AGENTICMAIL_TRUSTED_SENDERS): string[] {
+  return (raw ?? '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+/**
+ * May this sender's mail WAKE a worker? Workers run the full toolset with
+ * permission checks bypassed, so mail from anyone on the internet must not
+ * start one: that is prompt injection to command execution (discussion #99).
+ * Trusted: the operator, a teammate agent on this instance's own mail
+ * domain, or a sender the operator listed in AGENTICMAIL_TRUSTED_SENDERS.
+ * Anyone else's mail is still delivered to the inbox — it just wakes nobody.
+ */
+export function isTrustedWorkerWakeSender(
+  args: BridgeWakeSenderAuthArgs & { extraTrusted?: string[] },
+): boolean {
+  if (isTrustedBridgeWakeSender(args)) return true;
+  const from = extractEmailAddress(args.from);
+  if (!from) return false;
+  const domain = from.split('@')[1] ?? '';
+  for (const t of args.extraTrusted ?? []) {
+    if (t.includes('@') && !t.startsWith('@')) {
+      if (t === from) return true;
+    } else if (domain && domain === t.replace(/^@/, '')) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function planBridgeWake(args: PlanBridgeWakeArgs): BridgeWakeRoute {
   const nowMs = args.nowMs ?? Date.now();
   const liveWindowMs = args.liveWindowMs ?? BRIDGE_OPERATOR_LIVE_WINDOW_MS;

@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.111] - 2026-11-26
+
+### Removed — OpenCrater sponsor integration
+
+- AgenticMail no longer registers OpenCrater sponsor hooks in Claude Code
+  (`~/.claude/settings.json`) or Codex (`$CODEX_HOME/hooks.json`).
+- Every path that used to register them (npm postinstall, `agenticmail
+  install`, the mail hook, the dispatcher boot) now **removes** any
+  `opencrater-hook` rule an earlier release wrote, on every event, and
+  leaves your own hooks untouched. Updating is enough to clean a machine.
+- The Claude Code plugin manifest (`plugin/hooks/hooks.json`) carries no
+  hooks.
+
+### Changed — telemetry is opt-in
+
+- Anonymous usage telemetry is off unless `AGENTICMAIL_TELEMETRY=1`.
+  `DO_NOT_TRACK=1` and CI always keep it off. It was on by default, which
+  contradicted PRIVACY.md.
+
+Thanks to the community review in discussion #99.
+
 ## [0.9.103] - 2026-05-29
 
 ### Fixed — `stop_agent` now actually stops the running worker

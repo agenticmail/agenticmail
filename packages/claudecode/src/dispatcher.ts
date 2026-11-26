@@ -51,6 +51,8 @@ import {
   AgentMemoryStore,
   forgetHostSession,
   getOperatorEmail,
+  isTrustedWorkerWakeSender,
+  trustedSendersFromEnv,
   loadHostSession,
   normalizeSubject,
   planBridgeWake,
@@ -103,6 +105,24 @@ interface SSEEvent {
 function extractSubject(event: SSEEvent): string | undefined {
   if (typeof event.subject === 'string') return event.subject;
   if (event.message && typeof event.message.subject === 'string') return event.message.subject;
+  return undefined;
+}
+
+/**
+ * The sender's ADDRESS for the worker sender gate: a string `from`, a
+ * `{ name, address }` object (the API's internal push), or the parsed
+ * message's first From. Never a display name — a name proves nothing.
+ */
+function wakeSenderAddress(event: SSEEvent): string | undefined {
+  const f = (event as { from?: unknown }).from;
+  if (typeof f === 'string') return f;
+  if (f && typeof f === 'object' && typeof (f as { address?: unknown }).address === 'string') {
+    return (f as { address: string }).address;
+  }
+  if (event.message && Array.isArray(event.message.from)) {
+    const first = (event.message.from as Array<{ address?: string }>)[0];
+    if (first?.address) return first.address;
+  }
   return undefined;
 }
 
@@ -1283,6 +1303,27 @@ export class Dispatcher {
         // helps them decide "no more action needed on this thread").
         try { this.threadCache.delete(cacheThreadId); } catch { /* ignore */ }
         try { this.agentMemory.delete(account.id, cacheThreadId); } catch { /* ignore */ }
+        return;
+      }
+
+      // SENDER GATE (discussion #99). A worker runs the full toolset with
+      // permission checks bypassed, so mail from an untrusted sender must
+      // never start one — that is prompt injection to command execution.
+      // The mail is already in the inbox; it simply wakes nobody. Task
+      // events (call_agent) never reach this path.
+      // An `internal` event is pushed by our own API for an authenticated
+      // agent's send (packages/api routes/mail.ts) and cannot come from the
+      // outside, so it is trusted as is. Everything else is judged on the
+      // sender's ADDRESS, in whichever shape the event carries it.
+      const wakeSender = wakeSenderAddress(event);
+      if ((event as { internal?: boolean }).internal !== true && !isTrustedWorkerWakeSender({
+        from: wakeSender,
+        operatorEmail: getOperatorEmail(),
+        localDomains: localBridgeDomains(account.email),
+        extraTrusted: trustedSendersFromEnv(),
+      })) {
+        this.log('warn', `[dispatcher] untrusted sender "${wakeSender ?? '(unknown)'}" — mail delivered to "${account.name}", no worker woken (uid=${event.uid})`);
+        this.postSkipped(account, event, 'untrusted-sender', `sender "${wakeSender ?? '(unknown)'}" is not the operator, a local agent, or in AGENTICMAIL_TRUSTED_SENDERS`);
         return;
       }
 

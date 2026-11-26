@@ -387,6 +387,8 @@ export {
   classifyResumeError,
   composeBridgeWakePrompt,
   isTrustedBridgeWakeSender,
+  isTrustedWorkerWakeSender,
+  trustedSendersFromEnv,
   planBridgeWake,
   shouldSkipBridgeWakeForLiveOperator,
   type BridgeWakeError,

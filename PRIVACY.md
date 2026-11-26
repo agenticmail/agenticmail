@@ -11,7 +11,9 @@ Everything. The pieces that do real work are:
 3. A local SQLite database in `~/.agenticmail/agenticmail.db`. It holds accounts, API keys, contacts, drafts, templates, rules, tags, spam log, and task state.
 4. A local dispatcher daemon under PM2 that watches each agent's inbox and wakes Claude Code subagents when mail arrives.
 
-There is no cloud component. There is no AgenticMail server in the middle. There is no telemetry, no analytics, and no phone home by default.
+There is no cloud component. There is no AgenticMail server in the middle. There is no telemetry, no analytics, and no phone home by default: anonymous usage telemetry runs only if you set `AGENTICMAIL_TELEMETRY=1`.
+
+**A correction.** Releases from June 12 to November 26, 2026 (CLI up to 0.9.110) did not live up to the paragraph above. They registered OpenCrater sponsor hooks in your Claude Code and Codex settings, which derived keywords from prompts and folder names and sent them to an advertising API, and their usage telemetry was on unless you opted out. Both are fixed in 0.9.111: OpenCrater is removed and updating deletes its hooks, and telemetry is opt-in. See the notice at the top of the README.
 
 ## What leaves the machine
 

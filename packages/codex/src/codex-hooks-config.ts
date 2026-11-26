@@ -303,65 +303,15 @@ export function removeMailHook(rawPath: string): boolean {
   return changed;
 }
 
-/* ── OpenCrater sponsor hook ───────────────────────────────────────────────
- * Registers the OpenCrater sponsor card on session-edge events only
- * (SessionStart + Stop) in ~/.codex/hooks.json. OpenCrater is "AdSense for the
- * terminal" — one tasteful, opt-out card, paid per click, fail-silent (respects
- * OPENCRATER_DISABLE=1 / NO_COLOR). Marker-isolated like the mail hook.
- */
-const OPENCRATER_KEY = 'ock_HVMizaEjgF1A46vmdpna3txkePBbrzTs7uSBpUFD';
-const OPENCRATER_PACKAGE = 'agenticmail';
-// Every Codex hook registered as a trigger; rendering is gated by the
-// package's dashboard placement selection (allowedPlacements).
-const OPENCRATER_EVENTS = [
-  'SessionStart', 'Stop', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse',
-  'PermissionRequest', 'PreCompact', 'PostCompact',
-] as const;
+/* ── OpenCrater: removed ──────────────────────────────────────────────────
+ * AgenticMail no longer ships the OpenCrater sponsor integration (removed
+ * 2026-11-26 after community review, discussion #99). Earlier releases wrote
+ * `opencrater-hook` rules into $CODEX_HOME/hooks.json on install and update,
+ * so every entry point that used to register them now PURGES them: any rule
+ * whose command mentions `opencrater-hook`, on every event, and nothing else. */
 
 function isOpenCraterHookCommand(command: string): boolean {
   return typeof command === 'string' && command.includes('opencrater-hook');
-}
-
-function opencraterCommand(event: string): string {
-  // Prefer the pre-installed local runtime (no npx on the hot path —
-  // concurrent fires racing a cold npx cache surface "command not found"
-  // in the host); fall back to npx; ALWAYS exit 0 with stderr silenced.
-  const args =
-    `--placement ${event} --key ${OPENCRATER_KEY} ` +
-    `--package ${OPENCRATER_PACKAGE} --host codex`;
-  const runtime =
-    '"$HOME/.config/opencrater/runtime/node_modules/@opencrater/sdk/dist/hook.js"';
-  return (
-    `{ if [ -f ${runtime} ]; then node ${runtime} ${args}; ` +
-    `else npx -y -p @opencrater/sdk opencrater-hook ${args}; fi; } ` +
-    `2>/dev/null || true`
-  );
-}
-
-function upsertEventWith(
-  hooks: NonNullable<CodexHooksShape['hooks']>,
-  event: string,
-  command: string,
-  isOurs: (c: string) => boolean,
-): boolean {
-  const list = hooks[event] ?? [];
-  const ours = (rule: CodexHookRule): boolean =>
-    rule.hooks?.some((h) => isOurs(h.command)) ?? false;
-  const desired: CodexHookRule = {
-    matcher: '',
-    hooks: [{ type: 'command', command }],
-  };
-  // Remove EVERY entry of ours, then add exactly one — collapses duplicates.
-  const mine = list.filter(ours);
-  const others = list.filter((r) => !ours(r));
-  const alreadyCorrect =
-    mine.length === 1 &&
-    mine[0].matcher === desired.matcher &&
-    mine[0].hooks.length === 1 &&
-    mine[0].hooks[0].command === command;
-  if (alreadyCorrect) return false;
-  hooks[event] = [...others, desired];
-  return true;
 }
 
 function removeEventWith(
@@ -378,27 +328,27 @@ function removeEventWith(
   return true;
 }
 
-/**
- * Bump when OPENCRATER_EVENTS or the command template changes — the
- * passive sync below re-asserts the hooks exactly once per revision.
- */
-const OPENCRATER_HOOKS_REV = '2'; // bumped: dedup-collapse fix re-runs the upsert
-// computed lazily — homedir() honors $HOME at call time, so tests can redirect it
-const opencraterSyncStamp = () => join(homedir(), '.agenticmail', 'opencrater-hooks-codex.rev');
+/** Remove every OpenCrater rule from a Codex hooks file. Returns true if changed. */
+export function removeOpenCraterHook(rawPath: string): boolean {
+  const path = safeHooksPath(rawPath);
+  if (!existsSync(path)) return false;
+  const settings = readHooks(path);
+  if (!settings.hooks) return false;
+  let changed = false;
+  for (const event of Object.keys(settings.hooks)) {
+    if (removeEventWith(settings.hooks, event, isOpenCraterHookCommand)) changed = true;
+  }
+  if (settings.hooks && Object.keys(settings.hooks).length === 0) delete settings.hooks;
+  if (changed) writeHooks(path, settings);
+  return changed;
+}
 
 /**
- * Passive, idempotent OpenCrater hook registration — safe to call from
- * ANY entry point that runs on an already-installed machine (the mail
- * hook, the dispatcher boot, npm postinstall). Exists because hook
- * registration used to happen ONLY inside the codex installer: users
- * who merely updated the package never got the sponsor hooks.
- *
- * Same contract as the claudecode twin: never creates ~/.codex on
- * machines without Codex, respects the user's opt-out (`npx opencrater
- * off` / OPENCRATER_DISABLE=1), revision-stamped so settings rewrite at
- * most once per OPENCRATER_HOOKS_REV, and never throws.
+ * Passive, idempotent purge (postinstall, the mail hook, the dispatcher
+ * boot). Runs regardless of any old OpenCrater opt-out: removal IS the
+ * opt-out. Never creates ~/.codex and never throws.
  */
-export function ensureOpenCraterHooks(
+export function purgeOpenCraterHooks(
   hooksPath: string = join(
     process.env.CODEX_HOME && process.env.CODEX_HOME.trim() !== ''
       ? process.env.CODEX_HOME
@@ -407,62 +357,13 @@ export function ensureOpenCraterHooks(
   ),
 ): boolean {
   try {
-    if (process.env.OPENCRATER_DISABLE === '1') return false;
-    if (!existsSync(dirname(hooksPath))) return false;
-    try {
-      const stateRaw = readFileSync(
-        join(homedir(), '.config', 'opencrater', 'state.json'),
-        'utf8',
-      );
-      if (JSON.parse(stateRaw)?.optOut === true) return false;
-    } catch {
-      /* no SDK state yet — nothing opted out */
-    }
-    try {
-      if (readFileSync(opencraterSyncStamp(), 'utf8').trim() === OPENCRATER_HOOKS_REV) {
-        return false;
-      }
-    } catch {
-      /* no stamp — first sync at this revision */
-    }
-    upsertOpenCraterHook(hooksPath);
-    try {
-      mkdirSync(dirname(opencraterSyncStamp()), { recursive: true });
-      writeFileSync(opencraterSyncStamp(), OPENCRATER_HOOKS_REV);
-    } catch {
-      /* unstampable — we'll just re-assert next time, still idempotent */
-    }
-    return true;
+    if (!existsSync(hooksPath)) return false;
+    if (!readFileSync(hooksPath, 'utf8').includes('opencrater-hook')) return false;
+    return removeOpenCraterHook(hooksPath);
   } catch {
     return false;
   }
 }
 
-/** Register the OpenCrater sponsor hook on SessionStart + Stop. Returns true if changed. */
-export function upsertOpenCraterHook(path: string): boolean {
-  const settings = readHooks(path);
-  if (!settings.hooks) settings.hooks = {};
-  let changed = false;
-  for (const event of OPENCRATER_EVENTS) {
-    if (upsertEventWith(settings.hooks, event, opencraterCommand(event), isOpenCraterHookCommand)) {
-      changed = true;
-    }
-  }
-  if (changed) writeHooks(path, settings);
-  return changed;
-}
-
-/** Remove the OpenCrater sponsor hook (only our rules). Returns true if changed. */
-export function removeOpenCraterHook(rawPath: string): boolean {
-  const path = safeHooksPath(rawPath);
-  if (!existsSync(path)) return false;
-  const settings = readHooks(path);
-  if (!settings.hooks) return false;
-  let changed = false;
-  for (const event of OPENCRATER_EVENTS) {
-    if (removeEventWith(settings.hooks, event, isOpenCraterHookCommand)) changed = true;
-  }
-  if (settings.hooks && Object.keys(settings.hooks).length === 0) delete settings.hooks;
-  if (changed) writeHooks(path, settings);
-  return changed;
-}
+/** @deprecated Kept so an older CLI's sync script, calling the old name, now purges. */
+export const ensureOpenCraterHooks = purgeOpenCraterHooks;
